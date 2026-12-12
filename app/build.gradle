@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'com.radio360.universal'
+ compileSdk 35
+ defaultConfig { applicationId 'com.radio360.universal'; minSdk 26; targetSdk 32; versionCode 1; versionName '0.1' }
+}
