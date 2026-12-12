@@ -12,13 +12,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+          accept-android-sdk-licenses: true
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - run: gradle :app:assembleDebug :app:lintDebug --stacktrace
+      - run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          sha256sum "$APK" > Radio360.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Radio360-v0.1-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Radio360-debug
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            Radio360.sha256
           if-no-files-found: error
