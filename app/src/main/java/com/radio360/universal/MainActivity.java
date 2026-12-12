@@ -1,34 +1,43 @@
 package com.radio360.universal;
-import android.app.Activity;
-import android.os.Bundle;
-import android.os.Build;
-import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.hardware.usb.UsbManager;
-import android.hardware.usb.UsbDevice;
-import android.widget.*;
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.content.res.Configuration;
 import android.graphics.Color;
-import android.view.View;
-import java.util.Locale;
-
+import android.view.*;
+import android.widget.*;
+import java.util.*;
 public class MainActivity extends Activity {
- LinearLayout root; TextView band, info, freq; String mode="FM"; int fm=875, am=531, dab=0;
- String[] channels={"5A","5B","5C","5D","6A","6B","6C","6D","7A","7B","7C","7D","8A","8B","8C","8D","9A","9B","9C","9D","10A","10B","10C","10D","11A","11B","11C","11D","12A","12B","12C","12D","13A","13B","13C","13D","13E","13F"};
- TextView label(String s,int n){TextView t=new TextView(this);t.setText(s);t.setTextSize(n);t.setTextColor(Color.WHITE);t.setPadding(12,12,12,12);return t;}
- Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setMinHeight(56);b.setOnClickListener(v->r.run());return b;}
- LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);root.addView(l);return l;}
- void add(LinearLayout l,Button b){l.addView(b,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));}
- @Override public void onCreate(Bundle b){super.onCreate(b);ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(16,16,16,16);root.setBackgroundColor(0xff101722);scroll.addView(root);setContentView(scroll);
- root.addView(label("Radio360 Universal",28));root.addView(label("v0.1 • Donanım tanılama prototipi",16));LinearLayout r=row();for(String m:new String[]{"FM","AM","DAB","DAB+"})add(r,button(m,()->{mode=m;refresh();}));
- band=label("",18);root.addView(band);freq=label("",42);root.addView(freq);r=row();add(r,button("−",()->step(-1)));add(r,button("+",()->step(1)));
- root.addView(label("Frekans seçimi önizlemedir. Fiziksel alıcı henüz kontrol edilmiyor.",16));
- root.addView(button("Mevcut radyo uygulamasını aç",()->openRadio()));
+ private LinearLayout root; private TextView frequency, status, info; private SharedPreferences prefs;
+ private RadioBand band=RadioBand.FM; private int channel=87500; private boolean night;
+ private List<RadioDriver> drivers=Collections.emptyList();
+ private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(night?Color.WHITE:Color.BLACK);t.setPadding(12,10,12,10);return t;}
+ private Button button(String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setMinHeight(56);b.setOnClickListener(v->action.run());return b;}
+ private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);root.addView(l);return l;}
+ private void add(LinearLayout l,Button b){l.addView(b,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));}
+ @Override public void onCreate(Bundle saved){super.onCreate(saved);prefs=getSharedPreferences("radio2",MODE_PRIVATE);night=prefs.getBoolean("night",(getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
+ try{band=RadioBand.valueOf(prefs.getString("band","FM"));}catch(IllegalArgumentException ignored){band=RadioBand.FM;}channel=band.normalize(prefs.getInt(band.name(),band.min));render();}
+ private void render(){ScrollView scroll=new ScrollView(this);root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(16,16,16,16);root.setBackgroundColor(night?0xff101722:0xffedf2f7);scroll.addView(root);setContentView(scroll);
+ if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(16+in.left,16+in.top,16+in.right,16+in.bottom);return i;});
+ root.addView(label("Radio360 Universal",28));root.addView(label("v0.2 · Donanım tanılama / önizleme",16));LinearLayout r=row();for(RadioBand b:RadioBand.values())add(r,button(b.title(),()->{band=b;channel=b.normalize(prefs.getInt(b.name(),b.min));refresh();}));
+ frequency=label("",42);root.addView(frequency);status=label("",16);root.addView(status);
+ r=row();add(r,button("−",()->step(-1)));add(r,button("+",()->step(1)));add(r,button("Tara",()->seek()));
+ r=row();add(r,button("Favoriye ekle",()->saveFavorite()));add(r,button("Favoriler",()->favorites()));
+ root.addView(button(night?"Gündüz modu":"Gece modu",()->{night=!night;prefs.edit().putBoolean("night",night).apply();render();}));
+ root.addView(button("Mevcut radyo uygulamasını aç",()->{try{startActivity(new Intent("android.media.action.RADIO"));}catch(ActivityNotFoundException|SecurityException ex){message("Uyumlu radyo uygulaması bulunamadı veya erişim engellendi.");}}));
  root.addView(button("Donanımı yeniden kontrol et",()->diagnose()));
- root.addView(button("Tanılama raporunu paylaş",()->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,info.getText().toString());startActivity(Intent.createChooser(i,"Radio360 tanılama raporu"));}));
- root.addView(button("Tanılama raporunu kopyala",()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(android.content.Context.CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(android.content.ClipData.newPlainText("Radio360",info.getText()));Toast.makeText(this,"Rapor kopyalandı",Toast.LENGTH_SHORT).show();}}));
- info=label("",16);root.addView(info);android.content.SharedPreferences prefs=getSharedPreferences("radio",0);mode=prefs.getString("mode","FM");fm=prefs.getInt("fm",875);am=prefs.getInt("am",531);dab=Math.max(0,Math.min(channels.length-1,prefs.getInt("dab",0)));refresh();diagnose();}
- void step(int d){if(mode.equals("FM"))fm=Math.max(875,Math.min(1080,fm+d));else if(mode.equals("AM"))am=Math.max(531,Math.min(1602,am+9*d));else dab=Math.max(0,Math.min(channels.length-1,dab+d));refresh();}
- void refresh(){getSharedPreferences("radio",0).edit().putString("mode",mode).putInt("fm",fm).putInt("am",am).putInt("dab",dab).apply();band.setText(mode+" • önizleme");freq.setText(mode.equals("FM")?String.format(Locale.US,"%.1f MHz",fm/10.0):mode.equals("AM")?am+" kHz":channels[dab]);}
- void openRadio(){try{startActivity(new Intent("android.media.action.RADIO"));}catch(Exception e){Toast.makeText(this,"Uyumlu radyo açma arayüzü bulunamadı.",Toast.LENGTH_LONG).show();}}
- void diagnose(){StringBuilder s=new StringBuilder("Android: "+Build.VERSION.RELEASE+" / API "+Build.VERSION.SDK_INT+"\nÜretici: "+Build.MANUFACTURER+"\nModel: "+Build.MODEL+"\nDonanım: "+Build.HARDWARE+"\nAndroid Automotive: "+(getPackageManager().hasSystemFeature("android.hardware.type.automotive")?"Evet":"Hayır")+"\nUSB host: "+(getPackageManager().hasSystemFeature(PackageManager.FEATURE_USB_HOST)?"Evet":"Hayır")+"\n");UsbManager u=(UsbManager)getSystemService(android.content.Context.USB_SERVICE);if(u!=null){s.append("USB cihazları: "+u.getDeviceList().size()+"\n");for(UsbDevice dev:u.getDeviceList().values())s.append(String.format(Locale.US,"VID %04X / PID %04X\n",dev.getVendorId(),dev.getProductId()));}s.append("Cihaz: "+Build.DEVICE+"\nKart: "+Build.BOARD+"\nÜrün: "+Build.PRODUCT+"\nABI: "+java.util.Arrays.toString(Build.SUPPORTED_ABIS)+"\n");s.append("FM / AM / DAB / DAB+: fiziksel sürücü doğrulanmadı.\nMCU erişimi: doğrulanmadı.");info.setText(s.toString());}
+ root.addView(button("Tanılama raporunu paylaş",()->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,info.getText().toString());startActivity(Intent.createChooser(i,"Radio360 raporu"));}));
+ root.addView(button("Raporu kopyala",()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("Radio360",info.getText()));message("Rapor kopyalandı.");}}));
+ info=label("",15);root.addView(info);diagnose();refresh();}
+ private void message(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+ private RadioDriver active(){for(RadioDriver d:drivers)if(d.state()==RadioDriver.State.READY&&d.bands().contains(band))return d;return null;}
+ private void refresh(){prefs.edit().putString("band",band.name()).putInt(band.name(),channel).apply();frequency.setText(band.title()+" · "+band.format(channel));RadioDriver d=active();status.setText(d==null?"Önizleme — fiziksel yayın alınmıyor. RDS / AF / TA desteklenmiyor.":"Alıcı: "+d.name());}
+ private void step(int direction){channel=band.next(channel,direction);RadioDriver d=active();if(d!=null&&!d.tune(band,channel))message("Frekans ayarlanamadı.");refresh();}
+ private void seek(){RadioDriver d=active();if(d==null||!d.features().contains(RadioDriver.Feature.SEEK))message("Fiziksel tarama için doğrulanmış alıcı gerekli.");else if(!d.seek(true))message("Tarama başarısız.");}
+ private Set<String> saved(){return new TreeSet<>(prefs.getStringSet("favorites",Collections.emptySet()));}
+ private void saveFavorite(){Set<String> s=saved();s.add(band.name()+":"+channel);prefs.edit().putStringSet("favorites",s).apply();message("Önizleme frekansı kaydedildi.");}
+ private void favorites(){List<String> keys=new ArrayList<>(saved());if(keys.isEmpty()){message("Favori yok.");return;}String[] names=new String[keys.size()];for(int i=0;i<names.length;i++){String[] p=keys.get(i).split(":");RadioBand b=RadioBand.valueOf(p[0]);names[i]=b.title()+" · "+b.format(Integer.parseInt(p[1]));}new AlertDialog.Builder(this).setTitle("Favori frekanslar").setItems(names,(dialog,i)->{String[] p=keys.get(i).split(":");band=RadioBand.valueOf(p[0]);channel=band.normalize(Integer.parseInt(p[1]));refresh();}).setNeutralButton("Tümünü temizle",(dialog,i)->prefs.edit().remove("favorites").apply()).setNegativeButton("Kapat",null).show();}
+ private void diagnose(){for(RadioDriver d:drivers)d.close();drivers=DriverRegistry.discover(this);StringBuilder s=new StringBuilder("Android: "+Build.VERSION.RELEASE+" / API "+Build.VERSION.SDK_INT+"\nÜretici: "+Build.MANUFACTURER+"\nModel: "+Build.MODEL+"\nDonanım: "+Build.HARDWARE+"\nKart: "+Build.BOARD+"\nABI: "+Arrays.toString(Build.SUPPORTED_ABIS)+"\n");for(RadioDriver d:drivers)s.append("\n").append(d.name()).append(" — ").append(d.state()==RadioDriver.State.DETECTED?"Algılandı":d.state()==RadioDriver.State.READY?"Hazır":"Kullanılamıyor").append("\n").append(d.detail()).append("\n");info.setText(s.toString());refresh();}
+ @Override public boolean onKeyDown(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_MEDIA_NEXT||key==KeyEvent.KEYCODE_MEDIA_PREVIOUS){step(key==KeyEvent.KEYCODE_MEDIA_NEXT?1:-1);return true;}return super.onKeyDown(key,event);}
+ @Override protected void onDestroy(){for(RadioDriver d:drivers)d.close();super.onDestroy();}
 }
